@@ -47,83 +47,49 @@ describe('resolveModule', () => {
 
   test('resolves similar named modules', () => {
     const copyModules = [
-      'imagemin',
-      'imagemin-gifsicle',
-      'imagemin-mozjpeg',
-      'imagemin-optipng',
-      'imagemin-svgo',
+      'micromark-extension-gfm',
+      'micromark-extension-gfm-autolink-literal',
+      'micromark-extension-gfm-footnote',
+      'micromark-extension-gfm-strikethrough',
+      'micromark-extension-gfm-table',
+      'micromark-extension-gfm-tagfilter',
+      'micromark-extension-gfm-task-list-item',
     ]
     copyRealModules(modulesPath, copyModules)
-    const foundModulePath = resolveModule(tempDir, 'imagemin')
-    expect(foundModulePath).toEqual([
-      'test-resolve-module/node_modules/imagemin',
+    expect(resolveModule(tempDir, 'micromark-extension-gfm')).toEqual(['test-resolve-module/node_modules/micromark-extension-gfm'])
+    expect(resolveModule(tempDir, 'micromark-extension-gfm-${name}')).toEqual([
+      'test-resolve-module/node_modules/micromark-extension-gfm-autolink-literal',
+      'test-resolve-module/node_modules/micromark-extension-gfm-footnote',
+      'test-resolve-module/node_modules/micromark-extension-gfm-strikethrough',
+      'test-resolve-module/node_modules/micromark-extension-gfm-table',
+      'test-resolve-module/node_modules/micromark-extension-gfm-tagfilter',
+      'test-resolve-module/node_modules/micromark-extension-gfm-task-list-item',
     ])
   })
 
-  test('resolves incomplete module name', () => {
-    const copyModules = [
-      'imagemin',
-      'imagemin-gifsicle',
-      'imagemin-mozjpeg',
-      'imagemin-optipng',
-      'imagemin-svgo',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    const foundModulePath = resolveModule(tempDir, 'imagemin-${pluginName}')
-    expect(foundModulePath).toEqual([
-      'test-resolve-module/node_modules/imagemin-gifsicle',
-      'test-resolve-module/node_modules/imagemin-mozjpeg',
-      'test-resolve-module/node_modules/imagemin-optipng',
-      'test-resolve-module/node_modules/imagemin-svgo',
-    ])
+  test('resolves relative path', () => {
+    copyRealModules(modulesPath, ['vfile'])
+    expect(resolveModule(`${modulesPath}/vfile`, './lib/index.js')).toEqual([`${modulesPath}/vfile/lib/index.js`])
   })
 
-  test('resolves relative file', () => {
-    const copyModules = [
-      'gulp-imagemin',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    const foundModulePath = resolveModule(`${modulesPath}/gulp-imagemin/node_modules/chalk/source`, './utilities.js')
-    expect(foundModulePath).toEqual([
-      `${modulesPath}/gulp-imagemin/node_modules/chalk/source/utilities.js`,
-    ])
+  test('resolves a package\'s own subpath import, picking the node condition', () => {
+    // vfile's "imports": {"#minpath": {"node": "./lib/minpath.js", "default": "./lib/minpath.browser.js"}}
+    copyRealModules(modulesPath, ['vfile'])
+    expect(resolveModule(`${modulesPath}/vfile/lib`, '#minpath')).toEqual([`${modulesPath}/vfile/lib/minpath.js`])
   })
 
-  test('resolves relative vendor path', () => {
-    const copyModules = [
-      'gulp-imagemin',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    const foundModulePath = resolveModule(`${modulesPath}/gulp-imagemin/node_modules/chalk/source`, '#ansi-styles')
-    expect(foundModulePath).toEqual([
-      `${modulesPath}/gulp-imagemin/node_modules/chalk/source/vendor/ansi-styles`,
-    ])
+  test('resolves relative vendor path when the package has no imports for it', () => {
+    mkdirSync(`${tempDir}lib/vendor/ansi-styles`, { recursive: true })
+    expect(resolveModule(`${tempDir}lib`, '#ansi-styles')).toEqual([`${tempDir}lib/vendor/ansi-styles`])
   })
 
   test('resolves deep nested paths', () => {
-    const copyModules = [
-      'imagemin-mozjpeg',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    let foundModulePath = ''
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, 'strip-final-newline')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/strip-final-newline`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, 'npm-run-path')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/npm-run-path`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, 'onetime')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/onetime`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/error.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/error.js`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/stdio.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/stdio.js`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/kill.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/kill.js`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/stream.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/stream.js`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/promise.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/promise.js`])
-    foundModulePath = resolveModule(`${modulesPath}/imagemin-mozjpeg/node_modules/execa`, './lib/command.js')
-    expect(foundModulePath).toEqual([`${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/command.js`])
+    // unified has its own copy of is-plain-obj; bail is shared at the top level
+    copyRealModules(modulesPath, ['unified', 'bail'])
+    expect(resolveModule(`${modulesPath}/unified`, 'is-plain-obj')).toEqual([`${modulesPath}/unified/node_modules/is-plain-obj`])
+    expect(resolveModule(`${modulesPath}/unified`, 'bail')).toEqual([`${modulesPath}/bail`])
+    expect(resolveModule(`${modulesPath}/unified`, './lib/index.js')).toEqual([`${modulesPath}/unified/lib/index.js`])
+    expect(resolveModule(`${modulesPath}/unified/lib`, '#minpath')).toEqual([])
   })
 
   test('resolves down to root path', () => {
@@ -153,23 +119,14 @@ describe('resolveModule', () => {
   })
 
   test('get with specified export path', () => {
-    const copyModules = [
-      'file-type',
-      'strtok3',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    const fileName = `${modulesPath}/file-type/core.js`
-    const moduleName = 'strtok3/core'
-    expect(resolveModule(fileName, moduleName, fileName)).toEqual(['test-resolve-module/node_modules/strtok3/lib/core.js'])
+    copyRealModules(modulesPath, ['mdast-util-from-markdown', 'micromark'])
+    const fileName = `${modulesPath}/mdast-util-from-markdown/lib/index.js`
+    expect(resolveModule(fileName, 'micromark/stream', fileName)).toEqual(['test-resolve-module/node_modules/micromark/stream.js'])
   })
 
   test('some nested module is found', () => {
-    const copyModules = [
-      'ow',
-    ]
-    copyRealModules(modulesPath, copyModules)
-    const fileName = `${modulesPath}/ow/dist/predicates/predicate.js`
-    const moduleName = '../operators/not.js'
-    expect(resolveModule(fileName, moduleName, fileName)).toEqual([`${modulesPath}/ow/dist/operators/not.js`])
+    copyRealModules(modulesPath, ['mdast-util-to-hast'])
+    const fileName = `${modulesPath}/mdast-util-to-hast/lib/handlers/image-reference.js`
+    expect(resolveModule(fileName, '../revert.js', fileName)).toEqual([`${modulesPath}/mdast-util-to-hast/lib/revert.js`])
   })
 })

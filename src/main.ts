@@ -67,8 +67,10 @@ export type makeCommonConfig = {
  * would deadlock (each side waiting on the other) forever. When a discovered import's target is already an
  * ancestor, its conversion is already in flight further up this same chain - don't wait on it here too. An empty
  * set (the default) also marks this as the outermost call - see below.
+ * @param waitsOn - Which source files each file is waiting on, shared across the whole call tree, so two branches
+ * that import each other don't wait on each other forever (see replaceImports.ts).
  */
-export const makeCommon = (srcPath: string, destPath: string, config: makeCommonConfig = {}, inProgress: Map<string, Promise<void>> = new Map(), ancestors: Set<string> = new Set(), outputRoots: Set<string> = new Set()): NodeJS.ReadWriteStream => {
+export const makeCommon = (srcPath: string, destPath: string, config: makeCommonConfig = {}, inProgress: Map<string, Promise<void>> = new Map(), ancestors: Set<string> = new Set(), outputRoots: Set<string> = new Set(), waitsOn: Map<string, Set<string>> = new Map()): NodeJS.ReadWriteStream => {
   const isOutermostCall = ancestors.size === 0
   const finalStream = src(srcPath)
     .pipe(through.obj(function (file: StreamFile, enc: BufferEncoding, callback: TransformCallback): void {
@@ -101,7 +103,7 @@ export const makeCommon = (srcPath: string, destPath: string, config: makeCommon
       // @ts-ignore
       const fileContents = resolveImports(file, rootPath)
         .reduce(
-          replaceImports(srcPath, destPath, config, pending, inProgress, currentAncestors, outputRoots),
+          replaceImports(srcPath, destPath, config, pending, inProgress, currentAncestors, outputRoots, waitsOn),
           file.contents.toString()
         )
       // makeCommon's own recursive calls (for each discovered import) don't block - wait for them here so this

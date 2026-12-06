@@ -15,22 +15,20 @@ afterEach(setUp.afterEach)
 describe('copyResources', () => {
   test('configured file will be copied and updateContent applied', () => {
     mkdirSync(modulesPath, { recursive: true })
-    copyRealModules(modulesPath, ['mozjpeg'])
-    const newPackage = `${vendorPath}/mozjpeg/package.json`
-    const newVendor = `${vendorPath}/mozjpeg/vendor`
-    copyResources(`${modulesPath}/mozjpeg`, {
+    copyRealModules(modulesPath, ['vfile'])
+    const newPackage = `${vendorPath}/vfile/package.json`
+    const newLib = `${vendorPath}/vfile/lib`
+    copyResources(`${modulesPath}/vfile`, {
       copyResources: {
-        [`${modulesPath}/mozjpeg`]: [
+        [`${modulesPath}/vfile`]: [
           {
-            src: `${modulesPath}/mozjpeg/package.json`,
+            src: `${modulesPath}/vfile/package.json`,
             dest: newPackage,
-            updateContent: (content) => content.replace(
-              '\n\t"type": "module",', ''
-            )
+            updateContent: (content) => content.replace('\n  "type": "module",', '')
           },
           {
-            src: `${modulesPath}/mozjpeg/vendor`,
-            dest: newVendor
+            src: `${modulesPath}/vfile/lib`,
+            dest: newLib
           }
         ]
       }
@@ -38,7 +36,7 @@ describe('copyResources', () => {
     expect(fileExists(newPackage)).toBeTruthy()
     const updatedContent = readFileSync(newPackage).toString()
     expect(countMatches(updatedContent, '"type": "module",')).toBe(0)
-    expect(fileExists(`${newVendor}/cjpeg`)).toBeTruthy()
-    expect(fileExists(`${newVendor}/source/mozjpeg.tar.gz`)).toBeTruthy()
+    expect(fileExists(`${newLib}/index.js`)).toBeTruthy()
+    expect(fileExists(`${newLib}/minpath.browser.js`)).toBeTruthy()
   })
 })

@@ -1,3 +1,4 @@
+import { builtinModules } from 'module'
 import { resolveMainFile } from './resolveMainFile'
 import { resolveModule } from './resolveModule'
 import { isCommonModule } from './isCommonModule'
@@ -16,6 +17,10 @@ export type ModuleInfo = {
  * @param rootPath - The lowest path to search within for the module.
  */
 export const makeModuleInfo = (dirPath: string, moduleName: string, rootPath: string | null = null): ModuleInfo[] => {
+  if (moduleName.startsWith('node:') || builtinModules.includes(moduleName)) {
+    // Node's own modules (fs, node:path) stay as they are, even when a package of the same name is installed
+    return []
+  }
   if (!rootPath) {
     // If a root path is not specified, assume the current directory is the root.
     rootPath = dirPath

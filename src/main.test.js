@@ -1,8 +1,7 @@
 /* eslint-disable no-template-curly-in-string -- fixture source code, the ${...} is meant to stay literal */
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'fs'
 import { makeCommon } from './main'
 import { copyRealModules, setUp } from 'test-filesystem'
-import { dest, src } from 'gulp'
 
 const tempDir = 'test-make-common/'
 const modulesPath = `${tempDir}node_modules`
@@ -75,35 +74,49 @@ const streamFinished = (stream, ...upstream) => new Promise((resolve, reject) =>
 })
 
 /**
- * Run the imagemin process to demonstrate that it has been converted successfully.
- * @param {Array} files
- * @return {Promise<void>}
+ * The packages a set of installed packages needs, from their package.json dependencies, by the names to copy from
+ * the project's node_modules (a privately nested one comes along inside its parent's folder).
+ * @param {Array<string>} roots
+ * @return {Array<string>}
  */
-const imageminTest = async files => {
-  const imagemin = require(`../${vendorPath}/gulp-imagemin`).default
-  for (const img of files) {
-    const imagesFile = img.testPath
-    cpSync(img.origin, img.testPath)
-    // encoding: false is required for binary files (images) - vinyl-fs otherwise reads them through a lossy
-    // text-encoding round-trip, corrupting the bytes. This doesn't visibly break jpg/png/svg here since their
-    // "expected compressed" fixtures were themselves captured from this same corrupted-input pipeline, but
-    // gifsicle's own GIF parser is strict enough to reject the corrupted input outright (rather than silently
-    // tolerating it like mozjpeg/optipng/svgo do), which is what caused gif's compression step to fail.
-    const compress = imagemin(
-      {
-        silent: true,
-        verbose: false,
-      }
-    )
-    await streamFinished(src(imagesFile, { encoding: false }).pipe(compress).pipe(dest(browserPath)), compress)
-    expect(existsSync(browserPath)).toBeTruthy()
-    expect(
-      readFileSync(img.newPath).toString()
-    ).toEqual(
-      readFileSync(img.compressed).toString()
-    )
+const dependencyTree = roots => {
+  const found = new Set()
+  const visit = name => {
+    if (found.has(name)) {
+      return
+    }
+    found.add(name)
+    const { dependencies = {} } = JSON.parse(readFileSync(`node_modules/${name}/package.json`).toString())
+    Object.keys(dependencies)
+      .filter(dependency => !existsSync(`node_modules/${name}/node_modules/${dependency}`))
+      .forEach(visit)
   }
+  roots.forEach(visit)
+  return Array.from(found).sort()
 }
+
+// The unified markdown pipeline: about 85 ES module packages, a few CommonJS ones mixed in (debug, extend), two
+// privately nested packages, a scoped dual package (@ungap/structured-clone), conditional exports
+// (micromark's development/default), package imports (vfile's #minpath) and imports across branches that import
+// each other. It replaced gulp-imagemin (2026-12), whose binary downloaders were unmaintained.
+const markdownPackages = ['unified', 'remark-parse', 'remark-gfm', 'remark-rehype', 'rehype-stringify']
+
+const markdownEntry = 'import { readFileSync } from \'fs\'\n' +
+  'import { unified } from \'unified\'\n' +
+  'import remarkParse from \'remark-parse\'\n' +
+  'import remarkGfm from \'remark-gfm\'\n' +
+  'import remarkRehype from \'remark-rehype\'\n' +
+  'import rehypeStringify from \'rehype-stringify\'\n' +
+  '\n' +
+  'export const convertedBy = \'CONVERTED_BY\'\n' +
+  '\n' +
+  'export const sample = () => readFileSync(new URL(\'./gfm.md\', import.meta.url), \'utf8\')\n' +
+  '\n' +
+  'export const toHtml = markdown => String(\n' +
+  '  unified().use(remarkParse).use(remarkGfm).use(remarkRehype).use(rehypeStringify).processSync(markdown)\n' +
+  ')\n' +
+  '\n' +
+  'export default toHtml\n'
 
 describe('makeCommon', () => {
   test('can convert files with circular imports', async () => {
@@ -117,7 +130,7 @@ describe('makeCommon', () => {
   })
 
   test('strips "type": "module" from packages copied next to, not inside, the destination folder', async () => {
-    // The real shape (gulp-imagemin -> imagemin-mozjpeg -> execa): app imports the ES module package "owner", which
+    // The shape gulp-imagemin had (gulp-imagemin -> imagemin-mozjpeg -> execa): app imports the ES module package "owner", which
     // is converted next to app (dependencies are written relative to destPath: browser/app/../owner). owner imports
     // the CommonJS "common-dep" from its own private node_modules, so that whole folder is copied wholesale -
     // including an ES module sibling's package.json still saying "type": "module".
@@ -142,121 +155,28 @@ describe('makeCommon', () => {
     expect(packageJsonFilesWithEsmType(browserPath)).toEqual([])
   })
 
-  describe('can use compiled package', () => {
-    const testFileConversions = [
-      {
-        type: 'gif',
-        files: [{
-          origin: 'test-assets/original-gif.gif',
-          testPath: `${srcPath}/imageToCopy.gif`,
-          newPath: `${browserPath}/imageToCopy.gif`,
-          compressed: 'test-assets/compressed-gif.gif',
-        }]
+  test('converts a real ES module package tree that then runs as CommonJS', async () => {
+    mkdirSync(modulesPath, { recursive: true })
+    copyRealModules(modulesPath, dependencyTree(markdownPackages))
+    const srcFile = `${srcPath}/markdown.mjs`
+    writeFileSync(srcFile, markdownEntry)
+    expect.assertions(5)
+    await streamFinished(makeCommon(srcFile, `${vendorPath}/markdown`, {
+      copyResources: {
+        [srcFile]: [{ src: 'test-assets/gfm.md', dest: `${vendorPath}/markdown/gfm.md` }]
       },
-      {
-        type: 'jpg',
-        files: [{
-          origin: 'test-assets/original-jpg.jpg',
-          testPath: `${srcPath}/imageToCopy.jpg`,
-          newPath: `${browserPath}/imageToCopy.jpg`,
-          compressed: 'test-assets/compressed-jpg.jpg',
-        }]
-      },
-      {
-        type: 'png',
-        files: [{
-          origin: 'test-assets/original-png.png',
-          testPath: `${srcPath}/imageToCopy.png`,
-          newPath: `${browserPath}/imageToCopy.png`,
-          compressed: 'test-assets/compressed-png.png',
-        }]
-      },
-      {
-        type: 'svg',
-        files: [{
-          origin: 'test-assets/original-svg.svg',
-          testPath: `${srcPath}/imageToCopy.svg`,
-          newPath: `${browserPath}/imageToCopy.svg`,
-          compressed: 'test-assets/compressed-svg.svg',
-        }]
-      },
-    ]
-
-    test.each(testFileConversions)(
-      'to compress $type images',
-      async ({ files }) => {
-        const newPath = `${modulesPath}/gulp-imagemin`
-        mkdirSync(modulesPath, { recursive: true })
-        const copyModules = [
-          'gulp-imagemin',
-          'pretty-bytes',
-          'imagemin',
-          'plur',
-          'gulp-plugin-extras',
-          'easy-transform-stream',
-          'graceful-fs',
-          'file-type',
-          'irregular-plurals',
-          'globby',
-          'merge2',
-          'fast-glob',
-          'p-pipe',
-          'junk',
-          'ignore',
-          'slash',
-          'imagemin-gifsicle',
-          'imagemin-mozjpeg',
-          'imagemin-optipng',
-          'imagemin-svgo',
-          'is-jpg',
-          'mozjpeg',
-          'peek-readable',
-          'strtok3',
-        ]
-        copyRealModules(modulesPath, copyModules)
-        expect.assertions(4)
-        const srcFile = `${newPath}/index.js`
-        await streamFinished(makeCommon(srcFile, `${vendorPath}/gulp-imagemin`, {
-          copyResources: {
-            [`${modulesPath}/mozjpeg/index.js`]: [
-              {
-                src: `${modulesPath}/mozjpeg/package.json`,
-                dest: `${vendorPath}/mozjpeg/package.json`,
-                updateContent: (content) => content.replace(
-                  '\n\t"type": "module",', ''
-                )
-              },
-              {
-                src: `${modulesPath}/mozjpeg/vendor`,
-                dest: `${vendorPath}/mozjpeg/vendor`
-              }
-            ]
-          },
-          customChanges: {
-            [`${srcFile}`]: [
-              {
-                updateContent: content => content.replace(
-                  'export const gifsicle = await exposePlugin(\'gifsicle\');\n' +
-                  'export const mozjpeg = await exposePlugin(\'mozjpeg\');\n' +
-                  'export const optipng = await exposePlugin(\'optipng\');\n' +
-                  'export const svgo = await exposePlugin(\'svgo\');',
-                  'export const gifsicle = exposePlugin(\'gifsicle\');\n' +
-                  'export const mozjpeg = exposePlugin(\'mozjpeg\');\n' +
-                  'export const optipng = exposePlugin(\'optipng\');\n' +
-                  'export const svgo = exposePlugin(\'svgo\');'
-                )
-              },
-            ]
-          }
-        }))
-        expect(existsSync(vendorPath)).toBeTruthy()
-        // Every package.json in the converted output must have lost "type": "module", including the ones of
-        // dependencies written outside the destination folder (e.g. imagemin-mozjpeg's own node_modules)
-        expect(packageJsonFilesWithEsmType(vendorPath)).toEqual([])
-        await imageminTest(files)
-      },
-      // 4-8 s each when the machine is idle (gif ~7 s, png ~8 s); 25 s timed out with several builds running
-      60000
-    )
-  })
+      customChanges: {
+        [srcFile]: [{ updateContent: content => content.replace('CONVERTED_BY', 'common-exports') }]
+      }
+    }))
+    // Every package.json in the output has lost "type": "module", the copied packages' too
+    expect(packageJsonFilesWithEsmType(vendorPath)).toEqual([])
+    const markdown = require(`../${vendorPath}/markdown/markdown.js`)
+    expect(markdown.convertedBy).toBe('common-exports')
+    // import.meta.url became a CommonJS equivalent, and the copied resource sits next to the module
+    expect(markdown.sample()).toBe(readFileSync('test-assets/gfm.md').toString())
+    // The same HTML the original ES modules make (test-assets/gfm.html was written by them)
+    expect(markdown.toHtml(markdown.sample())).toBe(readFileSync('test-assets/gfm.html').toString())
+    expect(markdown.default).toBe(markdown.toHtml)
+  }, 60000)
 })
