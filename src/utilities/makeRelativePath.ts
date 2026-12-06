@@ -12,7 +12,8 @@ export const makeRelativePath = (fromFile: string, toFile: string): string => {
   let nextPart = fromFile
   let firstPart = strBefore(nextPart, '/')
   let hasMatches = false
-  while (firstPart && relativePath.startsWith(firstPart)) {
+  // Whole segments only: node_modules/vfile is not a parent of node_modules/vfile-message
+  while (firstPart && relativePath.startsWith(`${firstPart}/`)) {
     relativePath = strAfter(relativePath, `${firstPart}/`)
     nextPart = strAfter(nextPart, `${firstPart}/`)
     firstPart = strBefore(nextPart, '/')

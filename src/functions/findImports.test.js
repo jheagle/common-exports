@@ -151,4 +151,11 @@ describe('findImports', () => {
       './base-predicate.js',
     ])
   })
+
+  test('ignores prose and JSDoc @import in comments', () => {
+    const content = '// Note: types exported from `index.d.ts`.\n' +
+      '/**\n * @import {State} from \'../state.js\'\n */\n' +
+      'export {visit} from \'./lib/index.js\'\n'
+    expect(findImports(content)).toEqual(['./lib/index.js'])
+  })
 })

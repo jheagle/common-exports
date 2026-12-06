@@ -3,6 +3,30 @@ import { fileExists } from 'test-filesystem'
 import { readFileSync } from 'fs'
 import { ModuleInfo } from './makeModuleInfo'
 import { importRegex } from './importRegex'
+import { strBeforeLast } from '../utilities/strBeforeLast'
+
+/**
+ * The "type" of the package.json nearest the file, from its folder up to the package's own folder.
+ * @param file - The module's main file.
+ * @param packagePath - The module's folder.
+ */
+const nearestPackageType = (file: string | null, packagePath: string | null): string | undefined => {
+  if (!packagePath) {
+    return undefined
+  }
+  const root = makeFilepath(packagePath)
+  let directory = file && file.startsWith(`${root}/`) ? strBeforeLast(file, '/') : root
+  while (true) {
+    const packageFile = makeFilepath(directory, 'package.json')
+    if (fileExists(packageFile)) {
+      return JSON.parse(readFileSync(packageFile).toString()).type
+    }
+    if (directory === root || !directory.includes('/')) {
+      return undefined
+    }
+    directory = strBeforeLast(directory, '/')
+  }
+}
 
 /**
  * Attempt to detect if the current module is a common js module.
@@ -18,12 +42,14 @@ export const isCommonModule = (moduleInfo: Pick<ModuleInfo, 'path' | 'file'>): b
   if (moduleInfo.file && moduleInfo.file.endsWith('.mjs')) {
     return false
   }
-  const packagePath = makeFilepath(moduleInfo.path, 'package.json')
-  if (fileExists(packagePath)) {
-    const packageData = JSON.parse(readFileSync(packagePath).toString())
-    if (packageData.type && packageData.type === 'module') {
-      return false
-    }
+  // Like Node, the package.json nearest the file decides, so a dual package's cjs/package.json ("type":
+  // "commonjs") wins over its root's "type": "module"
+  const type = nearestPackageType(moduleInfo.file, moduleInfo.path)
+  if (type === 'module') {
+    return false
+  }
+  if (type === 'commonjs') {
+    return true
   }
   if (!fileExists(moduleInfo.file)) {
     // Some native modules don't exist, hope for the best.

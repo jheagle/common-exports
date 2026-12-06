@@ -40,4 +40,11 @@ describe('makeModuleInfo', () => {
     ])
     jest.restoreAllMocks()
   })
+
+  test('leaves Node\'s own modules alone, even when a package of the same name is installed', () => {
+    jest.clearAllMocks()
+    expect(makeModuleInfo(basePath, 'fs')).toEqual([])
+    expect(makeModuleInfo(basePath, 'node:path')).toEqual([])
+    expect(resolveModule).not.toHaveBeenCalled()
+  })
 })

@@ -14,16 +14,16 @@ afterEach(setUp.afterEach)
 describe('customChanges', () => {
   test('configured function will be applied to the content', () => {
     mkdirSync(modulesPath, { recursive: true })
-    copyRealModules(modulesPath, ['imagemin-mozjpeg'])
-    const updateFile = `${modulesPath}/imagemin-mozjpeg/node_modules/execa/lib/kill.js`
+    copyRealModules(modulesPath, ['unified'])
+    const updateFile = `${modulesPath}/unified/lib/index.js`
     const updateContent = readFileSync(updateFile).toString()
-    const changeContent = 'import { onExit } from \'signal-exit\';'
+    const changeContent = 'import { isPlainObject as isPlainObj } from \'is-plain-obj\''
     const changedContent = customChanges(updateFile, updateContent, {
       customChanges: {
         [updateFile]: [
           {
             updateContent: (content) => content.replace(
-              'import onExit from \'signal-exit\';',
+              'import isPlainObj from \'is-plain-obj\'',
               changeContent
             )
           }

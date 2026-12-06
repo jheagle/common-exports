@@ -219,4 +219,29 @@ describe('makeCommon recursive conversion', () => {
     const packageJson = JSON.parse(readFileSync(`${esmSiblingDest}/package.json`).toString())
     expect(packageJson.type).not.toEqual('module')
   }, 10000)
+
+  test('two branches that import each other both finish (no wait on a file that is waiting back)', async () => {
+    // entry imports a and b at once; a imports b and b imports a, each started from a different parent, so each
+    // conversion would wait on the other forever (the unified tree has this shape)
+    writeFixtureFile(`${modulesPath}/cycle/index.js`, 'import { a } from \'./a.js\'\nimport { b } from \'./b.js\'\nexport { a, b }\n')
+    writeFixtureFile(`${modulesPath}/cycle/a.js`, 'import { b } from \'./b.js\'\nexport const a = () => \'a\' + typeof b\n')
+    writeFixtureFile(`${modulesPath}/cycle/b.js`, 'import { a } from \'./a.js\'\nexport const b = () => \'b\' + typeof a\n')
+    await streamFinished(makeCommon(`${modulesPath}/cycle/index.js`, `${vendorPath}/cycle`))
+    const cycle = require(`../${vendorPath}/cycle/index.js`)
+    expect(cycle.a()).toBe('afunction')
+    expect(cycle.b()).toBe('bfunction')
+  }, 10000)
+
+  test('a package whose name starts with another\'s is written to its own folder', async () => {
+    // vfile and vfile-message, unist-util-visit and unist-util-visit-parents: once matched by prefix, so
+    // vfile-message's files went into vfile's folder
+    writeFixtureFile(`${modulesPath}/entry/index.js`, 'import { name } from \'pkg\'\nexport { name }\n')
+    writeFixtureFile(`${modulesPath}/pkg/index.js`, 'export { name } from \'pkg-message\'\n')
+    writeFixtureFile(`${modulesPath}/pkg-message/index.js`, 'export { name } from \'./lib/index.js\'\n')
+    writeFixtureFile(`${modulesPath}/pkg-message/lib/index.js`, 'export const name = \'pkg-message\'\n')
+    await streamFinished(makeCommon(`${modulesPath}/entry/index.js`, `${vendorPath}/entry`))
+    expect(existsSync(`${vendorPath}/pkg-message/lib/index.js`)).toBeTruthy()
+    expect(existsSync(`${vendorPath}/pkg/lib/index.js`)).toBeFalsy()
+    expect(require(`../${vendorPath}/entry/index.js`).name).toBe('pkg-message')
+  }, 10000)
 })

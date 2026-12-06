@@ -3,6 +3,7 @@ import { makeFilepath } from '../utilities/makeFilepath'
 import { regexEscape } from '../utilities/regexEscape'
 import { readdirSync, readFileSync, statSync } from 'fs'
 import { fileExists } from 'test-filesystem'
+import { checkPackageExports } from './checkPackageExports'
 
 /**
  * Check if the current path contains the module we are looking for.
@@ -33,7 +34,12 @@ export const verifyModule = (moduleName: string, current: string): string[] | nu
       const packageContent = JSON.parse(readFileSync(packagePath).toString())
       const relativeName = `./${tempName}`
       if (typeof packageContent.exports !== 'undefined' && typeof packageContent.exports[relativeName] !== 'undefined') {
-        return [makeFilepath(current, packageContent.exports[relativeName])]
+        // A subpath maps to a file, or to conditions to pick from ({"node": ..., "default": ...})
+        const target = packageContent.exports[relativeName]
+        const found = typeof target === 'string' ? makeFilepath(current, target) : checkPackageExports(target, current)
+        if (found) {
+          return [found]
+        }
       }
     }
   }

@@ -4,6 +4,7 @@ import { fileExists } from 'test-filesystem'
 import { strBeforeLast } from '../utilities/strBeforeLast'
 import { makeRelativePath } from '../utilities/makeRelativePath'
 import { verifyModule } from './verifyModule'
+import { resolveSubpathImport } from './resolveSubpathImport'
 
 const modulesDirectory: string = 'node_modules'
 
@@ -20,6 +21,11 @@ export const resolveModule = (root: string, moduleName: string, current: string 
   }
   let hasFullPath = true
   if (moduleName.startsWith('#')) {
+    // The package's own "imports" first; otherwise the older layout of a vendor folder next to the file
+    const subpathImport = resolveSubpathImport(current, moduleName)
+    if (subpathImport) {
+      return [subpathImport]
+    }
     moduleName = moduleName.slice(1)
     current = makeFilepath(current, 'vendor')
     hasFullPath = false

@@ -11,6 +11,25 @@ import { streamToPromise } from '../utilities/streamToPromise'
 export type reduceImports = (content: string, importFile: ModuleInfo) => string
 
 /**
+ * Whether one file is waiting on another, directly or through the files it waits on.
+ * @param waitsOn - Which source files each file is waiting on.
+ * @param from - The file that might be waiting.
+ * @param target - The file it might be waiting on.
+ */
+const isWaitingOn = (waitsOn: Map<string, Set<string>>, from: string, target: string): boolean => {
+  const seen = new Set<string>()
+  const queue = [from]
+  while (queue.length) {
+    const file = queue.shift() as string
+    if (file === target) return true
+    if (seen.has(file)) continue
+    seen.add(file)
+    queue.push(...(waitsOn.get(file) ?? []))
+  }
+  return false
+}
+
+/**
  * Take a srcPath, destPath, then return a function to reduce the content for replacing file imports.
  * @param srcPath - The original path of the file to be updated.
  * @param destPath - The outgoing path of the file once updated.
@@ -34,8 +53,13 @@ export type reduceImports = (content: string, importFile: ModuleInfo) => string
  * into, shared across the whole call tree. Those wholesale copies can carry an ESM sibling's original package.json
  * (see stripEsmType.ts); the outermost makeCommon sweeps these folders afterwards, since they can sit outside
  * destPath (dependencies are written relative to it, e.g. destPath/../some-package).
+ * @param waitsOn - Which source files each file is waiting on, shared across the whole call tree. ancestors only
+ * catches a cycle within one branch; two branches can also wait on each other (A, started from one parent, imports
+ * B while B, started from another, imports A), and each would wait forever. A file doesn't wait on a target that
+ * is already waiting on it, directly or through others. Whoever started the target's conversion still waits on it,
+ * so the outermost call still finishes last.
  */
-export const replaceImports = (srcPath: string, destPath: string, config: makeCommonConfig = {}, pending: Array<Promise<void>> = [], inProgress: Map<string, Promise<void>> = new Map(), ancestors: Set<string> = new Set(), outputRoots: Set<string> = new Set()): reduceImports =>
+export const replaceImports = (srcPath: string, destPath: string, config: makeCommonConfig = {}, pending: Array<Promise<void>> = [], inProgress: Map<string, Promise<void>> = new Map(), ancestors: Set<string> = new Set(), outputRoots: Set<string> = new Set(), waitsOn: Map<string, Set<string>> = new Map()): reduceImports =>
   (content: string, importFile: ModuleInfo): string => {
     if (!importFile.file || !importFile.path) {
       console.error('Unable to find module', srcPath, importFile)
@@ -99,11 +123,17 @@ export const replaceImports = (srcPath: string, destPath: string, config: makeCo
       // common and ESM siblings, and the copy has no way to tell them apart. Only inProgress (real conversions
       // this function itself started) should ever be trusted to mean "already handled" for an ESM target.
       let conversion = inProgress.get(modulePath)
+      const started = Boolean(conversion)
       if (!conversion) {
-        conversion = streamToPromise(makeCommon(importFile.file, moduleDir, config, inProgress, ancestors, outputRoots))
+        conversion = streamToPromise(makeCommon(importFile.file, moduleDir, config, inProgress, ancestors, outputRoots, waitsOn))
         inProgress.set(modulePath, conversion)
       }
-      pending.push(conversion)
+      // A conversion this file started is always waited on: nothing else is waiting on it yet
+      if (!started || !isWaitingOn(waitsOn, importFile.file, srcPath)) {
+        if (!waitsOn.has(srcPath)) waitsOn.set(srcPath, new Set())
+        waitsOn.get(srcPath)?.add(importFile.file)
+        pending.push(conversion)
+      }
     }
     const moduleName = regexEscape(importFile.module)
     const moduleMatch = new RegExp(`(['"\`])${moduleName}['"\`]`)
